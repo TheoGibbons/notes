@@ -416,6 +416,19 @@
         .settings-panel[hidden] {
             display: none;
         }
+        /* With a mouse, the panel's contents are drawn at 70% so it covers less
+           of the canvas. Touch screens keep the full size, for finger-sized
+           targets. The zoom goes on the contents rather than the panel, so the
+           panel's position under the toolbar isn't scaled with it. */
+        @media (pointer: fine) {
+            .settings-panel {
+                width: min(203px, calc(100vw - 24px));
+            }
+            .settings-panel-header,
+            .settings-panel-body {
+                zoom: 0.7;
+            }
+        }
         /* Just the title and the button, which stays in the same spot on screen */
         .settings-panel.minimised {
             width: auto;
