@@ -1264,8 +1264,9 @@
         <div class="dialog-row">
             <label for="save-image-scale">Resolution</label>
             <select id="save-image-scale">
+                <option value="auto" selected>Auto (full image detail)</option>
                 <option value="1">1×</option>
-                <option value="2" selected>2× (recommended)</option>
+                <option value="2">2×</option>
                 <option value="3">3×</option>
                 <option value="4">4×</option>
             </select>
@@ -2423,17 +2424,33 @@
         );
     }
 
+    // Set while saving. An image that isn't rotated is then drawn on whole
+    // pixels, so one saved at its own resolution is copied across exactly
+    // rather than softened by landing part-way between pixels.
+    let snapImagesToPixels = false;
+
     function drawImageShape(shape, scale, viewCamera = camera) {
         const { x, y, width, height, rotation } = shape;
         const img = getLoadedImage(shape);
         if (!img) return;
 
+        const centerX = (x - viewCamera.x) * scale;
+        const centerY = (y - viewCamera.y) * scale;
         ctx.save();
-        ctx.translate((x - viewCamera.x) * scale, (y - viewCamera.y) * scale);
+        ctx.translate(centerX, centerY);
         ctx.rotate(rotation);
 
-        drawCroppedImage(img, getImageCrop(shape),
-            -width / 2 * scale, -height / 2 * scale, width * scale, height * scale);
+        let left = -width / 2 * scale;
+        let top = -height / 2 * scale;
+        let drawWidth = width * scale;
+        let drawHeight = height * scale;
+        if (snapImagesToPixels && !rotation) {
+            left = Math.round(centerX + left) - centerX;
+            top = Math.round(centerY + top) - centerY;
+            drawWidth = Math.max(1, Math.round(drawWidth));
+            drawHeight = Math.max(1, Math.round(drawHeight));
+        }
+        drawCroppedImage(img, getImageCrop(shape), left, top, drawWidth, drawHeight);
 
         const border = getImageBorderWidth(shape);
         if (border > 0) {
@@ -3994,6 +4011,14 @@
 
     // Save Image
     const DEFAULT_IMAGE_EXPORT_SCALE = 2;
+    // "auto" is 2×, or more when an image in the drawing holds more pixels than
+    // 2× would keep. A pasted screenshot is shown far smaller than it really
+    // is, so saving at 2× of that size leaves its text too blurred to read.
+    const AUTO_IMAGE_EXPORT_SCALE = "auto";
+    const MAX_AUTO_EXPORT_SIDE = 16384;
+    // The most pixels "auto" asks for when going beyond 2×. Halved whenever the
+    // browser turns out not to manage a canvas that big (iOS stops at 4096²).
+    let autoExportPixelLimit = 2 * 4096 * 4096;
     const IMAGE_FORMATS = {
         png: { mime: "image/png", extension: "png", transparency: true },
         jpeg: { mime: "image/jpeg", extension: "jpg", transparency: false, quality: 0.98 },
@@ -4014,36 +4039,73 @@
         return Number.isFinite(scale) ? Math.max(1, Math.min(4, scale)) : DEFAULT_IMAGE_EXPORT_SCALE;
     }
 
+    // The scale at which the most detailed image in the list is saved with one
+    // output pixel for each of its own, or 0 when no image is loaded.
+    function getNativeImageScale(shapeList) {
+        let scale = 0;
+        for (const shape of shapeList) {
+            if (shape.type !== "image" || !(shape.width > 0) || !(shape.height > 0)) continue;
+            const img = imageCache.get(shape.src)?.img;
+            if (!img?.naturalWidth || !img.naturalHeight) continue;
+            const crop = getImageCrop(shape);
+            scale = Math.max(scale,
+                crop.width * img.naturalWidth / shape.width,
+                crop.height * img.naturalHeight / shape.height);
+        }
+        return scale;
+    }
+
+    // The scale "auto" saves a drawing of the given world size at: the images'
+    // own resolution, but never under 2×, nor (beyond 2×) over the size limits.
+    function getAutoImageExportScale(shapeList, width, height, pad) {
+        const native = getNativeImageScale(shapeList);
+        if (!(native > DEFAULT_IMAGE_EXPORT_SCALE)) return DEFAULT_IMAGE_EXPORT_SCALE;
+        // Padding, and the rounding up to whole pixels, come on top of the scaled size.
+        const edge = pad * 2 + 1;
+        // (width·s + edge) × (height·s + edge) = the pixel limit, solved for s.
+        const byArea = (Math.sqrt((edge * (width - height)) ** 2 + 4 * width * height * autoExportPixelLimit) -
+            edge * (width + height)) / (2 * width * height);
+        const bySide = (MAX_AUTO_EXPORT_SIDE - edge) / Math.max(width, height);
+        return Math.max(DEFAULT_IMAGE_EXPORT_SCALE, Math.min(native, byArea, bySide));
+    }
+
     // Pixel size of the saved image: the drawing's own bounds at the requested
     // resolution, plus padding on every side. Padding remains an output-pixel
     // measurement, so asking for 20 px still produces 20 px at every scale.
-    function getSaveImageSize(padding = 0, scale = DEFAULT_IMAGE_EXPORT_SCALE, shapeList = shapes) {
+    function getSaveImageSize(padding = 0, scale = AUTO_IMAGE_EXPORT_SCALE, shapeList = shapes) {
         const extent = getShapesWorldExtent(shapeList);
         if (!extent) return null;
         const pad = Number.isFinite(padding) ? Math.max(0, padding) : 0;
-        const outputScale = getImageExportScale(scale);
+        const worldWidth = extent.maxX - extent.minX;
+        const worldHeight = extent.maxY - extent.minY;
+        const outputScale = scale === AUTO_IMAGE_EXPORT_SCALE
+            ? getAutoImageExportScale(shapeList, worldWidth, worldHeight, pad)
+            : getImageExportScale(scale);
+        // Rounded up to whole pixels, less a hair: an image saved at its own
+        // resolution must not gain a pixel from a rounding error in the sums.
+        const toPixels = (length) => Math.max(1, Math.ceil(length * outputScale + pad * 2 - 1e-6));
         return {
             extent,
             pad,
             scale: outputScale,
-            width: Math.max(1, Math.ceil((extent.maxX - extent.minX) * outputScale + pad * 2)),
-            height: Math.max(1, Math.ceil((extent.maxY - extent.minY) * outputScale + pad * 2)),
+            width: toPixels(worldWidth),
+            height: toPixels(worldHeight),
         };
     }
 
-    // Redraw every shape cropped to the drawing's bounds and return a data URL.
+    // Redraw every shape cropped to the drawing's bounds and return the result
+    // as { dataUrl, size }, where `size` is what getSaveImageSize() settled on.
     // The visible canvas is reused (and restored straight after) because the
     // draw helpers all target it directly; nothing repaints part-way through a
     // task, so the resized canvas never reaches the screen.
-    function renderDrawingToDataUrl({
+    function renderDrawingImage({
         padding = 0,
-        scale = DEFAULT_IMAGE_EXPORT_SCALE,
+        scale = AUTO_IMAGE_EXPORT_SCALE,
         format = "png",
         background = null,
         shapeList = shapes,
     }) {
-        const size = getSaveImageSize(padding, scale, shapeList);
-        if (!size) return null;
+        if (!getShapesWorldExtent(shapeList)) return null;
         const spec = getImageFormat(format);
 
         const savedCamera = camera;
@@ -4058,31 +4120,44 @@
             shapes = shapeList;
             selectedShapes = []; // selection outlines are UI, not artwork
             activeSavePreview = null;
-            // One bitmap pixel per unit: the export scale is already in `size`.
-            viewWidth = size.width;
-            viewHeight = size.height;
-            pixelRatio = 1;
-            canvas.width = size.width;
-            canvas.height = size.height;
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = "high";
-            camera = {
-                x: size.extent.minX - size.pad / size.scale,
-                y: size.extent.minY - size.pad / size.scale,
-                scale: size.scale,
-            };
-            render();
-            if (background) {
-                // Fill behind what was just drawn rather than before it, so the
-                // shapes do not have to be rendered twice.
-                ctx.save();
-                ctx.globalCompositeOperation = "destination-over";
-                ctx.fillStyle = background;
-                ctx.fillRect(0, 0, size.width, size.height);
-                ctx.restore();
+            snapImagesToPixels = true;
+            for (;;) {
+                const size = getSaveImageSize(padding, scale, shapeList);
+                // One bitmap pixel per unit: the export scale is already in `size`.
+                viewWidth = size.width;
+                viewHeight = size.height;
+                pixelRatio = 1;
+                canvas.width = size.width;
+                canvas.height = size.height;
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
+                camera = {
+                    x: size.extent.minX - size.pad / size.scale,
+                    y: size.extent.minY - size.pad / size.scale,
+                    scale: size.scale,
+                };
+                render();
+                if (background) {
+                    // Fill behind what was just drawn rather than before it, so the
+                    // shapes do not have to be rendered twice.
+                    ctx.save();
+                    ctx.globalCompositeOperation = "destination-over";
+                    ctx.fillStyle = background;
+                    ctx.fillRect(0, 0, size.width, size.height);
+                    ctx.restore();
+                }
+                const dataUrl = canvas.toDataURL(spec.mime, spec.quality);
+                // A canvas too big for this browser gives no image at all. When
+                // "auto" asked for the size, ask for less and draw it again.
+                const failed = !dataUrl.startsWith("data:image/");
+                if (!failed || scale !== AUTO_IMAGE_EXPORT_SCALE ||
+                    size.scale <= DEFAULT_IMAGE_EXPORT_SCALE) {
+                    return { dataUrl, size };
+                }
+                autoExportPixelLimit /= 2;
             }
-            return canvas.toDataURL(spec.mime, spec.quality);
         } finally {
+            snapImagesToPixels = false;
             selectedShapes = savedSelection;
             activeSavePreview = savedPreview;
             shapes = savedShapes;
@@ -4124,18 +4199,21 @@
     document.addEventListener("copy", markShapeClipboardStale);
     document.addEventListener("cut", markShapeClipboardStale);
 
+    // Returns the pixel size of the PNG handed to the clipboard, or null.
     function writeShapesImageToClipboard(shapeList) {
-        if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return;
+        if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") return null;
         try {
-            const dataUrl = renderDrawingToDataUrl({ format: "png", shapeList });
-            if (!dataUrl) return;
+            const image = renderDrawingImage({ format: "png", shapeList });
+            if (!image) return null;
             navigator.clipboard.write([
-                new ClipboardItem({ "image/png": dataUrlToBlob(dataUrl) }),
+                new ClipboardItem({ "image/png": dataUrlToBlob(image.dataUrl) }),
             ]).catch(error => {
                 console.error("Could not copy the selection to the clipboard as an image", error);
             });
+            return { width: image.size.width, height: image.size.height };
         } catch (error) {
             console.error("Could not copy the selection to the clipboard as an image", error);
+            return null;
         }
     }
 
@@ -4146,13 +4224,11 @@
 
         const shapeList = shapes.filter(isShapeSelected);
         if (!shapeList.length) return false;
-        const imageSize = getSaveImageSize(0, DEFAULT_IMAGE_EXPORT_SCALE, shapeList);
         shapeClipboard = {
             shapes: cloneShapes(shapeList),
-            imageSize: imageSize ? { width: imageSize.width, height: imageSize.height } : null,
+            imageSize: writeShapesImageToClipboard(shapeList),
             maybeStale: false,
         };
-        writeShapesImageToClipboard(shapeList);
         return true;
     }
 
@@ -4276,7 +4352,7 @@
 
     function saveImage({
         padding = 0,
-        scale = DEFAULT_IMAGE_EXPORT_SCALE,
+        scale = AUTO_IMAGE_EXPORT_SCALE,
         format = "png",
         background = null,
         fileName = "drawing",
@@ -4295,11 +4371,11 @@
             return true;
         }
         if (format === "pdf") {
-            const size = getSaveImageSize(padding, scale);
-            const dataUrl = renderDrawingToDataUrl({
+            const image = renderDrawingImage({
                 padding, scale, format: "jpeg", background: background || "#ffffff",
             });
-            if (!size || !dataUrl) return false;
+            if (!image) return false;
+            const { dataUrl, size } = image;
             // Page size in points (1/72 in) for the drawing at 1× (96 px/in).
             const pageWidth = size.width / size.scale * 0.75;
             const pageHeight = size.height / size.scale * 0.75;
@@ -4310,9 +4386,11 @@
             return true;
         }
 
-        const dataUrl = renderDrawingToDataUrl({ padding, scale, format, background });
-        if (!dataUrl) return false;
-        downloadUrl(dataUrl, downloadName);
+        const image = renderDrawingImage({ padding, scale, format, background });
+        if (!image) return false;
+        // As a blob: a full-resolution image makes a data URL of several
+        // megabytes, which not every browser will download from a link.
+        downloadBlob(dataUrlToBlob(image.dataUrl), downloadName);
         return true;
     }
 
@@ -4583,7 +4661,9 @@
         saveImageScaleSelect.disabled = !!spec.vector;
 
         const padding = Number(saveImagePaddingInput.value);
-        const size = getSaveImageSize(padding, spec.vector ? 1 : Number(saveImageScaleSelect.value));
+        const size = getSaveImageSize(padding, spec.vector ? 1 : saveImageScaleSelect.value);
+        // "Auto" seldom lands on a round number.
+        const scaleLabel = size ? `${+size.scale.toFixed(2)}×` : "";
         saveImageConfirmButton.disabled = !size;
         if (!size) {
             saveImageNote.textContent = "Nothing drawn yet.";
@@ -4593,9 +4673,9 @@
             const pageWidth = Math.round(size.width / size.scale * 0.75);
             const pageHeight = Math.round(size.height / size.scale * 0.75);
             saveImageNote.textContent =
-                `Output: one ${pageWidth} × ${pageHeight} pt page, drawn at ${size.scale}×`;
+                `Output: one ${pageWidth} × ${pageHeight} pt page, drawn at ${scaleLabel}`;
         } else {
-            saveImageNote.textContent = `Output: ${size.width} × ${size.height} px at ${size.scale}×`;
+            saveImageNote.textContent = `Output: ${size.width} × ${size.height} px at ${scaleLabel}`;
         }
     }
 
@@ -4635,7 +4715,7 @@
         e.preventDefault();
         const saved = saveImage({
             padding: Number(saveImagePaddingInput.value),
-            scale: Number(saveImageScaleSelect.value),
+            scale: saveImageScaleSelect.value,
             format: saveImageFormatSelect.value,
             background: getSaveImageBackground(),
             fileName: saveImageNameInput.value,

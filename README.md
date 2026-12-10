@@ -168,9 +168,12 @@ Shortcuts below say `Ctrl`; on a Mac, `Cmd` works everywhere `Ctrl` does. Press
   Circle tool, or select existing items and change their fill together.
 - **Save an image:** Choose **Save Image…** from the **☰** menu to pick
   the file name, format, resolution, padding and background colour, or press
-  `Ctrl+S` to skip the dialog and save a 2× PNG straight away. Either way the
-  image is cropped to what you have drawn — the empty canvas around it is never
-  included. Formats:
+  `Ctrl+S` to skip the dialog and save a PNG straight away at the **Auto**
+  resolution. Either way the image is cropped to what you have drawn — the empty
+  canvas around it is never included. **Auto** saves at 2×, or higher when the
+  drawing holds an image with more detail than that: a pasted screenshot keeps
+  every one of its pixels, so its text stays readable when you zoom in. (Very
+  large results are held to about 33 megapixels.) Formats:
   - **PNG**, **JPEG**, **WebP** — pictures at the chosen resolution.
   - **SVG** — vector shapes that stay sharp at any size (resolution doesn't apply).
   - **PDF** — one page the size of the drawing, holding it as a high-quality image
