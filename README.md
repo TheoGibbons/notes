@@ -2,9 +2,13 @@
 
 An in-browser drawing pad built with plain HTML5 canvas and vanilla JavaScript. No build tools or external dependencies are required.
 
-## Demo
+## Use it
 
-[Demo](https://theogibbons.github.io/notes/index.html)
+[theogibbons.github.io/notes](https://theogibbons.github.io/notes/) — the drawing pad; it installs as an app and works offline
+
+## Repo
+
+https://github.com/TheoGibbons/notes
 
 ## Features
 - Pen, Text, Eraser, Select/Move, and Hand/Pan tools
