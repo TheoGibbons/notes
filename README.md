@@ -18,8 +18,8 @@ https://github.com/TheoGibbons/notes
 - Insert, paste, or drag and drop images, crop them non-destructively, and give
   them a border
 - Adjustable stroke size, line style (solid, dashed, dotted), opacity, text size,
-  rounded rectangle corners, pen smoothing, and color — with colour swatches and
-  your recent colours
+  rounded rectangle corners, pen smoothing, and color — with colour swatches,
+  your recent colours and an eyedropper
 - Optional rectangle, ellipse, and text fills; rotate text and geometric shapes
 - `Shift` draws squares, circles and 15° lines, and snaps rotation to 15°
 - An eraser that rubs out just part of a pen stroke, with an adjustable size
@@ -103,6 +103,11 @@ Shortcuts below say `Ctrl`; on a Mac, `Cmd` works everywhere `Ctrl` does. Press
   The **−** / **+** button in its title bar minimises and expands it, and it stays
   minimised as you select other items or change tools. It opens by itself during
   a crop, for the Apply and Cancel buttons, then goes back.
+- **Pick a colour from the drawing:** Click the eyedropper beside the colour, fill or
+  border box, then click anywhere on the canvas, including on an image. A magnifier
+  shows the exact pixel and its colour code, and the mouse wheel zooms in on thin
+  lines. On a touch screen, slide your finger to the right spot and let go. `Esc`,
+  a right-click or **Cancel** leaves the colour as it was.
 - **Change order:** Use **Send to Back** or **Bring to Front** in the floating
   settings panel when one or more items are selected.
 - **Add text:** Select **Text**, click on the canvas, and enter your text.

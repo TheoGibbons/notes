@@ -554,6 +554,23 @@
         .settings-panel input[type="color"] {
             margin-left: auto;
         }
+        .settings-panel .eyedropper-button {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 28px;
+            margin-left: auto;
+            padding: 0;
+            color: #333;
+        }
+        .settings-panel .eyedropper-button[hidden] {
+            display: none;
+        }
+        .settings-panel .eyedropper-button + input[type="color"] {
+            margin-left: 0;
+        }
         .settings-panel input[type="range"] {
             min-width: 0;
             flex: 1;
@@ -911,6 +928,80 @@
         #canvas.drawing-pad.eraser-mode.eraser-cursor-visible {
             cursor: none;
         }
+        /* Picking a colour from the drawing: a clear sheet over the whole window
+           takes the pointer, and the panels get out of the drawing's way. */
+        .eyedropper {
+            position: fixed;
+            inset: 0;
+            z-index: 45;
+            cursor: crosshair;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+            font-size: 13px;
+        }
+        .eyedropper[hidden],
+        .eyedropper-loupe[hidden] {
+            display: none;
+        }
+        body.eyedropping .settings-panel,
+        body.eyedropping .zoom-controls {
+            visibility: hidden;
+        }
+        .eyedropper-loupe {
+            position: absolute;
+            left: 0;
+            top: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            pointer-events: none;
+        }
+        /* The ring around the magnified pixels is the colour being picked */
+        .eyedropper-loupe canvas {
+            box-sizing: content-box;
+            border: 8px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 0 1px rgb(0 0 0 / 45%), 0 4px 14px rgb(0 0 0 / 30%);
+        }
+        .eyedropper-loupe output {
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: rgb(0 0 0 / 80%);
+            color: #fff;
+            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        }
+        .eyedropper-hint {
+            position: absolute;
+            left: 50%;
+            bottom: max(12px, env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 6px 6px 14px;
+            border: 1px solid #d7d7d7;
+            border-radius: 8px;
+            background: #fff;
+            box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+            white-space: nowrap;
+            cursor: default;
+        }
+        .eyedropper-hint button {
+            padding: 6px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background: #fff;
+            font: inherit;
+            cursor: pointer;
+        }
+        @media (pointer: coarse) {
+            .eyedropper-hint button {
+                padding: 10px 14px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -951,6 +1042,10 @@
         <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
         <circle cx="9" cy="9.8" r="1.7"/>
         <path d="m20.5 15.5-5-5L5 19.5"/>
+    </symbol>
+    <symbol id="icon-eyedropper" viewBox="0 0 24 24">
+        <path d="M13.4 7.4 5.2 15.6 4 20l4.4-1.2 8.2-8.2"/>
+        <path d="M13.4 7.4l3.1-3.1a2.26 2.26 0 0 1 3.2 3.2l-3.1 3.1M11.5 5.5l7 7"/>
     </symbol>
     <symbol id="icon-undo" viewBox="0 0 24 24">
         <path d="M9 14 4 9l5-5"/>
@@ -1107,6 +1202,10 @@
     <div class="settings-panel-body" id="settings-panel-body">
         <div id="color-container" class="inline-group">
             <label class="group-label" for="pen-color">Color:</label>
+            <button type="button" class="eyedropper-button" id="pen-eyedropper" aria-label="Pick the colour from the drawing"
+                    title="Pick the colour from the drawing">
+                <svg class="icon" aria-hidden="true"><use href="#icon-eyedropper"/></svg>
+            </button>
             <input type="color" id="pen-color" value="#000000" />
             <div class="swatches" id="pen-color-swatches" role="group" aria-label="Colour swatches"></div>
         </div>
@@ -1115,6 +1214,10 @@
             <label class="group-label" for="fill-enabled">
                 <input type="checkbox" id="fill-enabled" /> Fill:
             </label>
+            <button type="button" class="eyedropper-button" id="fill-eyedropper" aria-label="Pick the fill colour from the drawing"
+                    title="Pick the fill colour from the drawing">
+                <svg class="icon" aria-hidden="true"><use href="#icon-eyedropper"/></svg>
+            </button>
             <input type="color" id="fill-color" value="#ffff00" disabled />
             <div class="swatches" id="fill-color-swatches" role="group" aria-label="Fill swatches"></div>
         </div>
@@ -1148,6 +1251,10 @@
             <label class="group-label" for="border-enabled">
                 <input type="checkbox" id="border-enabled" /> Border:
             </label>
+            <button type="button" class="eyedropper-button" id="border-eyedropper" aria-label="Pick the border colour from the drawing"
+                    title="Pick the border colour from the drawing">
+                <svg class="icon" aria-hidden="true"><use href="#icon-eyedropper"/></svg>
+            </button>
             <input type="color" id="border-color" value="#000000" disabled />
             <div class="swatches" id="border-color-swatches" role="group" aria-label="Border swatches"></div>
         </div>
@@ -1220,6 +1327,17 @@
 <div class="context-menu" id="context-menu" role="menu" aria-label="Canvas actions" hidden></div>
 
 <div class="eraser-cursor" id="eraser-cursor" hidden></div>
+
+<div class="eyedropper" id="eyedropper" hidden>
+    <div class="eyedropper-loupe" id="eyedropper-loupe" hidden>
+        <canvas id="eyedropper-zoom"></canvas>
+        <output id="eyedropper-value"></output>
+    </div>
+    <div class="eyedropper-hint" id="eyedropper-hint">
+        <span>Pick a colour from the drawing</span>
+        <button type="button" id="eyedropper-cancel">Cancel</button>
+    </div>
+</div>
 
 <div class="dialog-backdrop" id="help-backdrop" hidden>
     <div class="dialog help-dialog" id="help-dialog" role="dialog" aria-modal="true"
@@ -1395,6 +1513,15 @@
     const eraserSizeInput = document.getElementById("eraser-size");
     const eraserSizeValue = document.getElementById("eraser-size-value");
     const eraserCursor = document.getElementById("eraser-cursor");
+    const penEyedropperButton = document.getElementById("pen-eyedropper");
+    const fillEyedropperButton = document.getElementById("fill-eyedropper");
+    const borderEyedropperButton = document.getElementById("border-eyedropper");
+    const eyedropperSheet = document.getElementById("eyedropper");
+    const eyedropperLoupe = document.getElementById("eyedropper-loupe");
+    const eyedropperZoom = document.getElementById("eyedropper-zoom");
+    const eyedropperValue = document.getElementById("eyedropper-value");
+    const eyedropperHint = document.getElementById("eyedropper-hint");
+    const eyedropperCancelButton = document.getElementById("eyedropper-cancel");
 
     const zoomOutButton = document.getElementById("zoom-out");
     const zoomResetButton = document.getElementById("zoom-reset");
@@ -1665,6 +1792,11 @@
     let cropDrawActivated = false;
     let cropDrawClickApplies = false;
 
+    // Set while a colour is being picked from the drawing:
+    // { button, onPick, pixels, color }. `pixels` is a 2D context holding what
+    // is on the canvas, and `color` is the one under the pointer, if any.
+    let eyedropper = null;
+
     // The user's choice, kept apart from whether the panel is showing at all,
     // so it lasts through selection and tool changes.
     let settingsPanelMinimised = false;
@@ -1883,6 +2015,12 @@
 
         if (preview) {
             drawSavePreviewLabel(preview.name);
+            return;
+        }
+
+        if (eyedropper) {
+            // Just the drawing, so an outline or handle can't be picked from.
+            updateEyedropperPixels();
             return;
         }
 
@@ -3099,6 +3237,7 @@
         const hideUncheckedTextFill = currentTool === "text" && !fillEnabledInput.checked;
         fillColorInput.style.display = hideUncheckedTextFill ? "none" : "inline-block";
         fillColorSwatches.hidden = hideUncheckedTextFill;
+        fillEyedropperButton.hidden = hideUncheckedTextFill;
         updateSwatchPressedState();
     }
 
@@ -3768,6 +3907,14 @@
         updateFillVisibility();
     }
 
+    // Picking a border colour also switches the border on, as with fills.
+    function pickBorderColor(color) {
+        setImageBorderColor(color);
+        pushHistory();
+        rememberColor(color);
+        updateControlVisibility();
+    }
+
     penColorSwatches.addEventListener("click", (e) => {
         const swatch = e.target.closest("button.swatch");
         if (swatch) pickPenColor(swatch.dataset.color);
@@ -3776,14 +3923,9 @@
         const swatch = e.target.closest("button.swatch");
         if (swatch) pickFillColor(swatch.dataset.color);
     });
-    // Picking a border swatch also switches the border on, as with fills.
     borderColorSwatches.addEventListener("click", (e) => {
         const swatch = e.target.closest("button.swatch");
-        if (!swatch) return;
-        setImageBorderColor(swatch.dataset.color);
-        pushHistory();
-        rememberColor(swatch.dataset.color);
-        updateControlVisibility();
+        if (swatch) pickBorderColor(swatch.dataset.color);
     });
     penColorInput.addEventListener("change", () => rememberColor(penColorInput.value));
     fillColorInput.addEventListener("change", () => rememberColor(fillColorInput.value));
@@ -3904,6 +4046,12 @@
                 e.preventDefault();
                 closeHelp();
             }
+            return;
+        }
+        if (eyedropper) {
+            // Cancel is the only control in reach, so Tab has nowhere to go.
+            if (e.key === "Escape" || e.key === "Tab") e.preventDefault();
+            if (e.key === "Escape") closeEyedropper();
             return;
         }
         if (isContextMenuOpen()) {
@@ -7057,7 +7205,7 @@
     // wheels from trackpad scrolling. Pinches (Ctrl+wheel) zoom smoothly.
     let safariGestureStartScale = null;
 
-    canvas.addEventListener("wheel", (e) => {
+    function handleWheelZoom(e) {
         e.preventDefault();
         closeContextMenu();
 
@@ -7075,7 +7223,8 @@
 
         if (e.deltaY === 0) return;
         zoomBy(e.deltaY < 0 ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP, sx, sy);
-    }, { passive: false });
+    }
+    canvas.addEventListener("wheel", handleWheelZoom, { passive: false });
 
     // Safari's trackpad pinch.
     canvas.addEventListener("gesturestart", (e) => {
@@ -7490,6 +7639,147 @@
     });
     window.addEventListener("blur", closeContextMenu);
     window.addEventListener("resize", closeContextMenu);
+
+    // --- Eyedropper -----------------------------------------------------------
+    // Reads the canvas rather than using the browser's own EyeDropper, which only
+    // Chrome and Edge on a computer have, and which would also pick up selection
+    // outlines and the screen's colour correction.
+    const LOUPE_PIXELS = 11;     // canvas pixels across; odd, so one is in the middle
+    const LOUPE_PIXEL_SIZE = 10; // CSS px each of them is shown at
+    const LOUPE_MARGIN = 4;      // kept clear of the window's edges
+
+    function openEyedropper(button, onPick) {
+        commitCurrentTextEditor();
+        closeContextMenu();
+        const pixels = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        eyedropper = { button, onPick, pixels, color: null };
+        render();
+        try {
+            pixels.getImageData(0, 0, 1, 1);
+        } catch {
+            // An imported drawing can link to an image on another site, and the
+            // browser then won't let the page read the canvas.
+            closeEyedropper();
+            alert("Colours can't be picked from this drawing because it contains an image from another website.");
+            return;
+        }
+        document.body.classList.add("eyedropping");
+        eyedropperSheet.hidden = false;
+        eyedropperCancelButton.focus({ preventScroll: true });
+    }
+
+    function closeEyedropper() {
+        if (!eyedropper) return;
+        const { button } = eyedropper;
+        eyedropper = null;
+        eyedropperSheet.hidden = true;
+        eyedropperLoupe.hidden = true;
+        document.body.classList.remove("eyedropping");
+        render();
+        button.focus({ preventScroll: true });
+    }
+
+    // Called by render(), so the copy keeps up with zooming, resizing and images
+    // that finish loading. The canvas is see-through where nothing is drawn.
+    function updateEyedropperPixels() {
+        const { pixels } = eyedropper;
+        pixels.canvas.width = canvas.width;
+        pixels.canvas.height = canvas.height;
+        pixels.fillStyle = "#ffffff";
+        pixels.fillRect(0, 0, canvas.width, canvas.height);
+        pixels.drawImage(canvas, 0, 0);
+    }
+
+    function moveEyedropper(e) {
+        const { pixels } = eyedropper;
+        const rect = getCanvasRect();
+        const x = Math.floor((e.clientX - rect.left) * canvas.width / rect.width);
+        const y = Math.floor((e.clientY - rect.top) * canvas.height / rect.height);
+        const isOnCanvas = x >= 0 && y >= 0 && x < canvas.width && y < canvas.height &&
+            !eyedropperHint.contains(e.target);
+        eyedropperLoupe.hidden = !isOnCanvas;
+        eyedropper.color = null;
+        if (!isOnCanvas) return;
+
+        const [r, g, b] = pixels.getImageData(x, y, 1, 1).data;
+        const color = `#${[r, g, b].map(value => value.toString(16).padStart(2, "0")).join("")}`;
+        eyedropper.color = color;
+        eyedropperValue.textContent = color;
+        eyedropperZoom.style.borderColor = color;
+        drawEyedropperZoom(x, y);
+        positionEyedropperLoupe(e.clientX, e.clientY, e.pointerType === "touch" ? 44 : 18);
+    }
+
+    function drawEyedropperZoom(x, y) {
+        const size = LOUPE_PIXELS * LOUPE_PIXEL_SIZE;
+        eyedropperZoom.width = eyedropperZoom.height = Math.round(size * pixelRatio);
+        eyedropperZoom.style.width = eyedropperZoom.style.height = `${size}px`;
+        const zoom = eyedropperZoom.getContext("2d");
+        zoom.scale(eyedropperZoom.width / size, eyedropperZoom.height / size);
+        zoom.fillStyle = "#d0d0d0"; // past the edge of the canvas
+        zoom.fillRect(0, 0, size, size);
+        zoom.imageSmoothingEnabled = false;
+        const reach = (LOUPE_PIXELS - 1) / 2;
+        zoom.drawImage(eyedropper.pixels.canvas, x - reach, y - reach, LOUPE_PIXELS, LOUPE_PIXELS,
+            0, 0, size, size);
+        // Mark the pixel being picked, in black and white to show on any colour.
+        const start = reach * LOUPE_PIXEL_SIZE;
+        zoom.strokeStyle = "#000000";
+        zoom.strokeRect(start - 0.5, start - 0.5, LOUPE_PIXEL_SIZE + 1, LOUPE_PIXEL_SIZE + 1);
+        zoom.strokeStyle = "#ffffff";
+        zoom.strokeRect(start - 1.5, start - 1.5, LOUPE_PIXEL_SIZE + 3, LOUPE_PIXEL_SIZE + 3);
+    }
+
+    // Above the pointer, where a finger doesn't hide it, or beside it when that
+    // would run off the top of the window.
+    function positionEyedropperLoupe(clientX, clientY, gap) {
+        const { offsetWidth: width, offsetHeight: height } = eyedropperLoupe;
+        let left = clientX - width / 2;
+        let top = clientY - gap - height;
+        if (top < LOUPE_MARGIN) {
+            const fitsRight = clientX + gap + width + LOUPE_MARGIN <= window.innerWidth;
+            left = fitsRight ? clientX + gap : clientX - gap - width;
+            top = clientY - height / 2;
+        }
+        left = Math.max(LOUPE_MARGIN, Math.min(left, window.innerWidth - width - LOUPE_MARGIN));
+        top = Math.max(LOUPE_MARGIN, Math.min(top, window.innerHeight - height - LOUPE_MARGIN));
+        eyedropperLoupe.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    }
+
+    penEyedropperButton.addEventListener("click", () => openEyedropper(penEyedropperButton, pickPenColor));
+    fillEyedropperButton.addEventListener("click", () => openEyedropper(fillEyedropperButton, pickFillColor));
+    borderEyedropperButton.addEventListener("click", () => openEyedropper(borderEyedropperButton, pickBorderColor));
+    eyedropperCancelButton.addEventListener("click", closeEyedropper);
+
+    // The colour is picked on release, so a finger can slide to the right spot.
+    ["pointerdown", "pointermove"].forEach(type => {
+        eyedropperSheet.addEventListener(type, (e) => {
+            if (eyedropper && e.isPrimary) moveEyedropper(e);
+        });
+    });
+    eyedropperSheet.addEventListener("pointerup", (e) => {
+        if (!eyedropper || !e.isPrimary || e.button !== 0 || eyedropperHint.contains(e.target)) return;
+        moveEyedropper(e);
+        const { color, onPick } = eyedropper;
+        closeEyedropper();
+        if (color) onPick(color); // none off the canvas, such as on the toolbar
+    });
+    eyedropperSheet.addEventListener("pointercancel", () => {
+        eyedropperLoupe.hidden = true;
+    });
+    // Without this, a tap is followed by a made-up mouse click on the canvas,
+    // which the sheet no longer covers by then.
+    eyedropperSheet.addEventListener("touchstart", (e) => {
+        if (!eyedropperHint.contains(e.target)) e.preventDefault();
+    }, { passive: false });
+    eyedropperSheet.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        if (e.pointerType !== "touch") closeEyedropper(); // not for a long press
+    });
+    eyedropperSheet.addEventListener("wheel", (e) => {
+        handleWheelZoom(e);
+        if (eyedropper) moveEyedropper(e);
+    }, { passive: false });
 
     // --- Keyboard shortcuts dialog --------------------------------------------
     function getShortcutGroups() {
